@@ -7,6 +7,8 @@ The Blender file recreates train rows 6 and 7, the overhead and side photos of t
 
 [Blender file](synthetic_cubes/cube-counting.blend) · [Overhead render](synthetic_cubes/nadir-render.png) · [Side render](synthetic_cubes/side-render.png)
 
+Both views and batch renders use the **Camera Red and Bloom** scene effect in Blender 5.3. In the Properties editor, open **Compositor → Scene Effects** to change **Bloom**, **Red Gain**, or **Red Saturation** for the selected scene. The effect adds a soft red halo around the cubes and strengthens their red color.
+
 Use `--layout spread` for cubes scattered across the table, `--layout clustered` for a compact group on the table, or `--layout stacked` for a pile with short stacks. `--layout mixed` cycles through the three patterns. Spread is the default.
 
 Run this command from the repository root to render 20 layouts from both cameras with count labels.
