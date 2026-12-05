@@ -3,11 +3,13 @@ CSE 455 AU 26 Course Project
 
 ## Synthetic cube images
 
-The Blender file recreates train rows 6 and 7, the overhead and side photos of the same toss with five red cubes and three black cubes. Use Blender's scene selector to switch between **Cube Counting — Nadir** and **Cube Counting — Side**. Both scenes share the same editable cubes and their positions. Dimensions are relative to a unit cube body and estimated from the photographs. [Source dataset](https://huggingface.co/datasets/szymmon/cubes-counting-database)
+The Blender file recreates train rows 6 and 7, the overhead and side photos of the same toss with five red cubes and three black cubes. One scene holds the cubes, tabletop, lights, and both cameras. Set the timeline to frame 1 for **Overhead (Nadir)** or frame 100 for **Side**. Press `F12` to render the selected view. Dimensions are relative to a unit cube body and estimated from the photographs. [Source dataset](https://huggingface.co/datasets/szymmon/cubes-counting-database)
 
 [Blender file](synthetic_cubes/cube-counting.blend) · [Overhead render](synthetic_cubes/nadir-render.png) · [Side render](synthetic_cubes/side-render.png)
 
-Both views and batch renders use the **Camera Red and Bloom** scene effect in Blender 5.3. In the Properties editor, open **Compositor → Scene Effects** to change **Bloom**, **Red Gain**, or **Red Saturation** for the selected scene. The effect adds a soft red halo around the cubes and strengthens their red color.
+Both views and batch renders use the **Camera Red and Bloom** scene effect in Blender 5.3. In the Properties editor, open **Compositor → Scene Effects** to adjust **Bloom**, **Red Edge Softness**, **Red Gain**, **Red Saturation**, or **Edge Sharpening**. Edge softness controls the blur at red edges independently of the halo. The overhead camera uses a small amount of edge sharpening. Use **Color Management → Exposure** to adjust brightness. These settings are keyed at the camera markers. Hover over a setting and press `I` at its marker frame to save the adjustment for that camera.
+
+Both cameras share the **Diffuse key** area light and the tabletop materials. Adjust the light’s size to change the shadow softness and the foam material’s roughness to change its sheen. In the red plastic material, **First Diffuse Bounce Gain** controls the strength of the red bounce aimed toward the cast shadows.
 
 Use `--layout spread` for cubes scattered across the table, `--layout clustered` for a compact group on the table, or `--layout stacked` for a pile with short stacks. `--layout mixed` cycles through the three patterns. Spread is the default.
 
@@ -19,7 +21,11 @@ blender --background synthetic_cubes/cube-counting.blend \
   --out synthetic-output --images 20 --seed 455 --layout mixed --view both
 ```
 
-On macOS, use `/Applications/Blender.app/Contents/MacOS/Blender` if `blender` is unavailable in your shell. The output directory must be new or empty. Each PNG has an entry in `labels.csv` with its layout, red count, black count, and camera position. With `--view both`, each pair shares a `scene_id` so you can keep the pair together when splitting the dataset. Use `--view side` for side images only or omit `--view` for overhead images. Use `--red 5 --black 3` to fix the counts or `--percent 50` for a faster preview.
+On macOS, use `/Applications/Blender.app/Contents/MacOS/Blender` if `blender` is unavailable in your shell. The output directory must be new or empty. Each image has an entry in `labels.csv` with its layout, red count, black count, and camera position. With `--view both`, each pair shares a `scene_id` so you can keep the pair together when splitting the dataset. Use `--view side` for side images only or omit `--view` for overhead images. Use `--red 5 --black 3` to fix the counts or `--percent 50` for a faster preview.
+
+The camera optics are fitted to the 1920 × 1080 reference pair using the C920's 3.67 mm lens and effective sensor widths estimated from each view. The stored reference pair uses lossless PNG, which is the default output. Add `--format viewer-jpeg` for the Hugging Face preview compression settings, JPEG quality 75 with 4:2:0 chroma subsampling.
+
+Add `--exposure-ev -0.5 1.7` to vary exposure by −0.5 to +1.7 stops relative to each camera’s saved exposure. Each camera samples its own offset for each toss using the batch seed. The `exposure_ev` column in `labels.csv` records the final exposure setting. Pass the same value twice for a fixed offset.
 
 To generate positions without Blender, run the same script in Python.
 

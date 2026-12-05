@@ -182,10 +182,14 @@ def cube_transform(pose):
     lay_flat = (0, math.pi, math.pi / 2)[min(pose.face, 2)]
     cz, sz = math.cos(pose.angle / 2), math.sin(pose.angle / 2)
     cx, sx = math.cos(lay_flat / 2), math.sin(lay_flat / 2)
+    # Each sideways face can land up now that the molded sides differ.
+    twist_half_angle = max(pose.face - 2, 0) * math.pi / 4
+    ct, st = math.cos(twist_half_angle), math.sin(twist_half_angle)
+    w, x, y, z = cz * cx, cz * sx, sz * sx, sz * cx
     return {
         "color": pose.color,
         "location": [pose.x, pose.y, pose.base_z + 0.5 + (PLUG_LENGTH if pose.face == 0 else 0)],
-        "rotation_quaternion": [cz * cx, cz * sx, sz * sx, sz * cx],
+        "rotation_quaternion": [w * ct - z * st, x * ct + y * st, y * ct - x * st, z * ct + w * st],
     }
 
 
@@ -223,6 +227,14 @@ def parse_args():
         "--view", choices=("nadir", "side", "both"), default="nadir",
         help="Camera to render, or both cameras for each layout",
     )
+    parser.add_argument(
+        "--exposure-ev", type=float, nargs=2, metavar=("MIN", "MAX"),
+        help="Exposure offsets in stops, sampled independently per image and camera",
+    )
+    parser.add_argument(
+        "--format", choices=("png", "viewer-jpeg"), default="png",
+        help="Lossless dataset format or Hugging Face viewer JPEG compression",
+    )
     parser.add_argument("--percent", type=int, default=100, help="Render scale, 1–100")
     parser.add_argument("--samples", type=int, default=32)
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else sys.argv[1:]
@@ -233,6 +245,10 @@ def parse_args():
         parser.error("--red must be 1–50")
     if args.black is not None and not 0 <= args.black <= 50:
         parser.error("--black must be 0–50")
+    if args.exposure_ev is not None:
+        low, high = args.exposure_ev
+        if not (math.isfinite(low) and math.isfinite(high) and low <= high):
+            parser.error("--exposure-ev needs two finite values in increasing order")
     return args
 
 
@@ -281,44 +297,86 @@ def render_layouts(args, output, path):
         raise RuntimeError("The Cubes collection must contain both linking cube materials.")
     paired = args.view == "both"
     views = ("nadir", "side") if paired else (args.view,)
-    scenes = {
-        scene.camera.name.casefold(): scene
-        for scene in bpy.data.scenes
-        if scene.camera and scene.collection.children.get(reference.name) == reference
+    setups = [
+        scene for scene in bpy.data.scenes
+        if scene.collection.children.get(reference.name) == reference
+    ]
+    viewpoints = {
+        scene.camera.name.casefold(): (scene, None) for scene in setups if scene.camera
     }
+    viewpoints.update({
+        marker.camera.name.casefold(): (scene, marker.frame)
+        for scene in setups for marker in scene.timeline_markers if marker.camera
+    })
+    exposure_bases = {}
     for view in views:
-        if view not in scenes:
+        if view not in viewpoints:
             raise RuntimeError(f"Open the cube-counting.blend that contains the {view} view.")
+        scene, frame = viewpoints[view]
+        if frame is not None:
+            scene.frame_set(frame)
+        exposure_bases[view] = scene.view_settings.exposure
+
+    if args.exposure_ev is not None:
+        low, high = args.exposure_ev
+        for view, base in exposure_bases.items():
+            scene, _ = viewpoints[view]
+            limits = scene.view_settings.bl_rna.properties["exposure"]
+            if base + low < limits.hard_min or base + high > limits.hard_max:
+                raise ValueError(f"The requested offsets exceed Blender's exposure range for {view}.")
 
     reference.hide_render = True
     generated = bpy.data.collections.new("Generated cubes")
-    for view in views:
-        scene = scenes[view]
+    prefs = bpy.context.preferences.addons["cycles"].preferences
+    prefs.compute_device_type = "METAL"
+    viewer_jpeg = args.format == "viewer-jpeg"
+    suffix = ".jpg" if viewer_jpeg else ".png"
+    for scene in {viewpoints[view][0] for view in views}:
         scene.collection.children.link(generated)
         scene.render.resolution_percentage = args.percent
         scene.cycles.samples = args.samples
+        scene.cycles.device = "GPU"
+        scene.render.image_settings.file_format = "JPEG" if viewer_jpeg else "PNG"
+        if viewer_jpeg:
+            scene.render.image_settings.color_mode = "RGB"
+            scene.render.image_settings.quality = 75
+
 
     with path.open(encoding="utf-8") as layouts, (output / "labels.csv").open(
         "x", newline="", encoding="utf-8",
     ) as manifest:
         labels = csv.writer(manifest)
         columns = ("image", "n_red", "n_black", "camera_position")
-        labels.writerow((*columns, "scene_id", "layout") if paired else (*columns, "layout"))
+        columns = (*columns, "scene_id", "layout") if paired else (*columns, "layout")
+        if args.exposure_ev is not None:
+            columns = (*columns, "exposure_ev")
+        labels.writerow(columns)
         for line in layouts:
             record = json.loads(line)
             place_cubes(assets, generated, record["cubes"])
             scene_id = record["scene_id"]
             for view in views:
-                scene = scenes[view]
-                filename = f"{scene_id}_{view}.png" if paired else f"{scene_id}.png"
+                scene, frame = viewpoints[view]
+                if frame is not None:
+                    scene.frame_set(frame)
+                stem = f"{scene_id}_{view}" if paired else scene_id
+                filename = f"{stem}{suffix}"
                 scene.cycles.seed = record["render_seed"]
                 scene.render.filepath = str(output / filename)
+                if args.exposure_ev is not None:
+                    exposure_rng = random.Random(f"{record['render_seed']}:{view}")
+                    scene.view_settings.exposure = exposure_bases[view] + exposure_rng.uniform(*args.exposure_ev)
+                    if frame is not None:
+                        scene.view_settings.keyframe_insert(data_path="exposure", frame=frame)
                 bpy.ops.render.render(scene=scene.name, write_still=True)
                 if not (output / filename).is_file():
                     raise RuntimeError(f"Blender did not write {filename}")
                 row = (filename, record["n_red"], record["n_black"], view)
                 layout = record["layout"]
-                labels.writerow((*row, scene_id, layout) if paired else (*row, layout))
+                row = (*row, scene_id, layout) if paired else (*row, layout)
+                if args.exposure_ev is not None:
+                    row = (*row, scene.view_settings.exposure)
+                labels.writerow(row)
                 manifest.flush()
 
 
