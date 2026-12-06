@@ -37,3 +37,13 @@ python3 synthetic_cubes/generate_dataset.py --positions-only \
 ```
 
 `layouts.jsonl` is written in either mode. Each line describes one toss and gives the color, world position `[x, y, z]`, and rotation quaternion `[w, x, y, z]` of every cube. A cube body edge is one Blender unit. Using the same seed and layout options produces the same poses in both modes.
+
+To get camera-relative positions and pixel centers from an existing layout file, run Blender with the same scene and render scale used for the images.
+
+```sh
+blender --background synthetic_cubes/cube-counting.blend \
+  --python-exit-code 1 --python synthetic_cubes/project_positions.py -- \
+  --layouts synthetic-output/layouts.jsonl --out cube-positions.jsonl
+```
+
+Each row describes one `scene_id` and `camera_position`. Cube indices are zero-based and shared across views. Camera axes point right, down, and forward in Blender units. Pixel coordinates are measured from the top-left corner. Use `--view nadir` or `--view side` for a single camera and pass the generator's `--percent` if the images were rendered at a reduced scale.
