@@ -23,6 +23,8 @@ blender --background synthetic_cubes/cube-counting.blend \
 
 On macOS, use `/Applications/Blender.app/Contents/MacOS/Blender` if `blender` is unavailable in your shell. The output directory must be new or empty. Each image has an entry in `labels.csv` with its layout, red count, black count, and camera position. With `--view both`, each pair shares a `scene_id` so you can keep the pair together when splitting the dataset. Use `--view side` for side images only or omit `--view` for overhead images. Use `--red 5 --black 3` to fix the counts or `--percent 50` for a faster preview.
 
+Use `--cache-refresh-scenes 25` to reuse Cycles render data within groups of 25 layouts. The cache resets before each group, keeping both views of a layout together. Caching is off by default. On Blender builds affected by a Cycles material bug, smaller groups limit how long the cache is reused, and the failure can still occur within a group. [Blender issue #166795](https://projects.blender.org/blender/blender/issues/166795)
+
 The camera optics are fitted to the 1920 × 1080 reference pair using the C920's 3.67 mm lens and effective sensor widths estimated from each view. The stored reference pair uses lossless PNG, which is the default output. Add `--format viewer-jpeg` for the Hugging Face preview compression settings, JPEG quality 75 with 4:2:0 chroma subsampling.
 
 Add `--exposure-ev -0.5 1.7` to vary exposure by −0.5 to +1.7 stops relative to each camera’s saved exposure. Each camera samples its own offset for each toss using the batch seed. The `exposure_ev` column in `labels.csv` records the final exposure setting. Pass the same value twice for a fixed offset.

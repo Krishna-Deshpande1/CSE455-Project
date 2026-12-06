@@ -237,10 +237,16 @@ def parse_args():
     )
     parser.add_argument("--percent", type=int, default=100, help="Render scale, 1–100")
     parser.add_argument("--samples", type=int, default=32)
+    parser.add_argument(
+        "--cache-refresh-scenes", type=int, default=0, metavar="N",
+        help="Reuse the Cycles cache for N layouts at a time. 0 disables caching (default).",
+    )
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else sys.argv[1:]
     args = parser.parse_args(argv)
     if args.images < 1 or args.samples < 1 or not 1 <= args.percent <= 100:
         parser.error("--images and --samples must be positive, and --percent must be 1–100")
+    if args.cache_refresh_scenes < 0:
+        parser.error("--cache-refresh-scenes must be zero or positive")
     if args.red is not None and not 1 <= args.red <= 50:
         parser.error("--red must be 1–50")
     if args.black is not None and not 0 <= args.black <= 50:
@@ -331,11 +337,16 @@ def render_layouts(args, output, path):
     prefs.compute_device_type = "METAL"
     viewer_jpeg = args.format == "viewer-jpeg"
     suffix = ".jpg" if viewer_jpeg else ".png"
-    for scene in {viewpoints[view][0] for view in views}:
+    cache_refresh_scenes = getattr(args, "cache_refresh_scenes", 0)
+    render_scenes = {viewpoints[view][0] for view in views}
+    for scene in render_scenes:
         scene.collection.children.link(generated)
         scene.render.resolution_percentage = args.percent
         scene.cycles.samples = args.samples
         scene.cycles.device = "GPU"
+        scene.cycles.denoising_use_gpu = True
+        # Cycles can lose materials during long cached renders (Blender #166795).
+        scene.render.use_persistent_data = False
         scene.render.image_settings.file_format = "JPEG" if viewer_jpeg else "PNG"
         if viewer_jpeg:
             scene.render.image_settings.color_mode = "RGB"
@@ -351,7 +362,12 @@ def render_layouts(args, output, path):
         if args.exposure_ev is not None:
             columns = (*columns, "exposure_ev")
         labels.writerow(columns)
-        for line in layouts:
+        for scene_index, line in enumerate(layouts):
+            if cache_refresh_scenes and scene_index % cache_refresh_scenes == 0:
+                for scene in render_scenes:
+                    # Disabling Persistent Data releases the idle Cycles session immediately.
+                    scene.render.use_persistent_data = False
+                    scene.render.use_persistent_data = True
             record = json.loads(line)
             place_cubes(assets, generated, record["cubes"])
             scene_id = record["scene_id"]
