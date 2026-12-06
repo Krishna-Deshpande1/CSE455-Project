@@ -1,0 +1,11 @@
+# Python bytecode and local virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+cv-venv/
+
+# Common editor and OS files
+.DS_Store
+.vscode/
+.idea/
