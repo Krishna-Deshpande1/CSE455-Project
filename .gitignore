@@ -1,0 +1,20 @@
+# Python bytecode and local virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+cv-venv/
+
+# Downloaded dataset shards and dataset-library cache
+cube_dataset/.hf-cache/
+cube_dataset/cubes-counting-database/data/*.parquet
+
+# Matplotlib and general local caches
+results/**/.mplconfig/
+results/**/.cache/
+.cache/
+
+# Common editor and OS files
+.DS_Store
+.vscode/
+.idea/
