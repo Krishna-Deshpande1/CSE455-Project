@@ -1,102 +1,124 @@
-# CSE455 Project
+# CSE 455 Cube Counting Project
 
-CSE 455 AU 26 course project: a small classical computer vision baseline for
-counting visible red and black cubes in images with a light background.
+A classical computer vision project for counting red and black cubes in images
+with a mostly light background. The current workflow uses the hand-built
+heuristic in `cube_counter.py` and evaluates it across the local cube-counting
+dataset with `evaluate_heuristic.py`.
 
-## Setup and run
+## Current workflow
 
-Install Python dependencies (a virtual environment is recommended):
+There are two ways to use the current heuristic.
 
-```bash
-python -m venv .venv
-source .venv/bin/activate       # Windows: .venv\\Scripts\\activate
-python -m pip install opencv-python numpy
-```
+### Count cubes in one image
 
-Run the counter with an image path. The image argument is required; all options
-are optional:
+`cube_counter.py` accepts one image path and prints the detected red and black
+region counts. OpenCV reads the image in BGR channel order.
 
 ```bash
-python cube_counter.py path/to/image.png \\
-  --out annotated.png \\
-  --masks debug-masks
+cv-venv/bin/python cube_counter.py path/to/image.png
 ```
 
-The program prints a count and one line of measurements for each accepted
-region, for example:
+Optional outputs can help inspect the heuristic:
 
-```text
-red=5 black=3 total=8
-red   bbox=(420, 570, 100, 84) area=4210 confidence=0.90
+```bash
+cv-venv/bin/python cube_counter.py path/to/image.png \
+  --out results/annotated.png \
+  --masks results/masks \
+  --edges results/edges
 ```
 
-`bbox` is `(x, y, width, height)` in pixels. `area` is the number of pixels in
-the color region. The hand-built `confidence` value is a rough shape score, not
-a probability and is not currently used to accept or reject detections.
-
-## Command-line options
+The command-line options are:
 
 | Option | Default | Purpose |
 | --- | ---: | --- |
-| `--min-area` | `350` | Discard connected regions smaller than this many pixels. Increase to filter specks; lower it for smaller/farther cubes. |
-| `--red-saturation` | `70` | Minimum HSV saturation for red pixels. Increase to reject pale regions; lower for muted red under dim or washed-out lighting. |
-| `--red-value` | `45` | Minimum HSV brightness for red pixels. Helps ignore very dark red pixels and shadows. |
-| `--black-value` | `90` | Maximum HSV brightness for black pixels. Lower it to reject gray shadows; increase it if black cubes are too dim to pass. |
-| `--out PATH` | no file | Save an image with a rectangle and color label for each detection. |
-| `--masks DIR` | no files | Save `red_mask.png` and `black_mask.png` in this directory. White pixels passed the color threshold; black pixels did not. |
+| `--min-area` | `350` | Reject color-mask components smaller than this many pixels. |
+| `--red-saturation` | `70` | Minimum HSV saturation for a pixel to pass the red mask. |
+| `--red-value` | `45` | Minimum HSV brightness for a pixel to pass the red mask. |
+| `--black-value` | `90` | Maximum HSV brightness for a pixel to pass the black mask. |
+| `--out PATH` | none | Save a copy of the image with boxes drawn around accepted regions. |
+| `--masks DIR` | none | Save the red and black binary color masks. White pixels passed that color mask. |
+| `--edges DIR` | none | Save edge-detection crops for accepted candidate regions. |
 
-Red hue is also used, but its range is currently fixed in the code: OpenCV hue
-values from `0` through `12` or `170` through `179`. Red wraps around zero in
-HSV, so two ranges are needed. Black is selected mainly by low brightness;
-hue is unreliable for nearly gray/black pixels. Thresholds are applied per
-pixel before morphology and region filtering.
+Red hue uses OpenCV HSV values from `0` through `12` or `170` through `179`,
+because red wraps around zero in HSV. Black is selected mainly by low value
+(brightness); hue is not very useful for nearly gray or black pixels.
 
-Example for the sample image:
+### Evaluate the heuristic on the dataset
+
+The dataset is expected locally at
+`cube_dataset/cubes-counting-database/data/` as Parquet shards. Run:
 
 ```bash
-python cube_counter.py sample-image.png \\
-  --min-area 350 --black-value 90 \\
-  --out annotated-sample.png --masks sample-masks
+cv-venv/bin/python evaluate_heuristic.py
 ```
 
-Inspect the annotated image and masks after changing thresholds. A color mask
-can reveal which pixel rule caused a false detection. The `.gitignore` excludes
-the local sample images, generated annotated images, mask folders, and common
-Python/editor clutter so debug artifacts do not get committed by accident.
+`evaluate_heuristic.py` loads each dataset image, converts RGB to BGR, and calls
+`cube_counter.count_cubes()` once with its default settings. It compares the
+returned red and black counts against the dataset labels. It does not apply
+area correction, calibration, model training, or cross-validation.
+
+The run evaluates all 276 images currently in the local dataset and writes:
+
+- `results/cube-counter-direct/cumulative-exact-counts.png` — cumulative exact
+  matches split by camera view, layout, and cube color. The dashed “Possible”
+  line is the number of images evaluated so far; the solid “Correct” line is
+  the number of exact count matches so far.
+- `results/cube-counter-direct/predictions.csv` — one row per image with true
+  and predicted red/black counts and its camera, layout, noise, and replicate.
+- `results/cube-counter-direct/summary.txt` — overall exact-match rates and
+  mean absolute count error for red and black.
+
+The cumulative plot orders images within each panel by true color count, noise
+ratio, replicate, and image UID. All noise levels are included. Since the
+heuristic is run directly on every image and is not trained or calibrated on a
+separate split, these results describe performance on this dataset; they are
+not a held-out estimate of generalization.
 
 ## How the heuristic works
 
-1. OpenCV reads the image as BGR. A 5-pixel median filter suppresses isolated
-   noise while retaining many boundaries.
-2. The image is converted to HSV. Red pixels need a red hue, enough saturation,
-   and a minimum brightness. Black pixels need low brightness.
-3. Binary masks are cleaned using morphological closing (fill small gaps) and
-   opening (remove small specks).
-4. Connected-component analysis groups adjacent matching pixels. Components
-   smaller than `--min-area` or with an extremely elongated bounding box are
-   dropped.
-5. Remaining components are counted by color and returned with bounding boxes,
-   areas, and the rough confidence-like score.
+`count_cubes()` uses the following steps:
 
-This draws on low-level vision ideas in the course notes: color spaces and
-thresholding, image filtering, morphology, and connected regions. See the
-[lecture notes index](https://courses.cs.washington.edu/courses/cse455/26au/notes.html),
-[Color and Texture](https://courses.cs.washington.edu/courses/cse455/26au/notes/2_Color_Texture_FIN_26.pdf),
-and [Filters](https://courses.cs.washington.edu/courses/cse455/26au/notes/4_Filters_26.pdf).
+1. Apply a median blur and convert the BGR image to HSV.
+2. Threshold pixels into red and black masks. Red uses hue, saturation, and
+   brightness; black uses low brightness and a saturation limit.
+3. Clean each mask with morphological closing and opening.
+4. Find connected components and reject regions that are too small, touch the
+   image border, or have a very elongated bounding box.
+5. By default, check candidate regions for straight edges and line
+   intersections using Canny edge detection and the probabilistic Hough line
+   transform. Reject components with insufficient geometric evidence. A
+   nearby black component whose center lies inside a red region is also
+   rejected as a likely shadow.
+6. Filter very small outlier components when several components of the same
+   color are present, then count each remaining component as one cube region.
 
-## Assumptions and limitations
+The algorithm uses hand-built computer vision rules rather than a trained
+classifier. Its color segmentation, filtering, morphology, connected
+components, edge detection, and Hough lines connect to classical CV topics in
+the [CSE 455 lecture notes](https://courses.cs.washington.edu/courses/cse455/26au/notes.html).
 
-- Captures have a mostly light background, reasonably stable lighting, and
-  cubes large enough to exceed the pixel-area threshold.
-- Thresholds depend on camera exposure, white balance, resolution, and distance.
-  `--min-area` is measured in pixels, so it must be revisited when scale changes.
-- Dark shadows, tape, and other dark objects can pass the black mask. The current
-  sample setup demonstrates this: inspect the black mask and use a consistent
-  crop or region of interest to keep irrelevant edges out.
-- Touching cubes of the same color may merge into one component. This baseline
-  does not split merged regions or reason about object shape in 3D.
-- A single view cannot count hidden cubes in a stack. For stacked arrangements,
-  use another calibrated view or add explicit geometry/occlusion reasoning.
+## Dataset and limitations
 
-This is a starting point for experimentation, not a robust counter for arbitrary
-scenes. Check the debug outputs against known counts when changing the setup.
+The local dataset contains red and black count labels and images with spread,
+clustered, and stacked layouts from nadir and side camera views. Dataset
+Parquet shards are ignored by Git because they are downloaded data files; keep
+them in the expected local directory to run the evaluation. The dataset source
+is the [Cubes Counting Database on Hugging Face](https://huggingface.co/datasets/szymmon/cubes-counting-database).
+
+The heuristic assumes reasonably consistent lighting, camera setup, and image
+scale. Thresholds and minimum area are sensitive to exposure, white balance,
+resolution, and cube distance. Shadows can pass the black mask, and touching
+cubes can merge into a single color component. This version counts visible
+components and does not infer fully hidden cubes in a stack. Inspect masks,
+boxes, and edge crops when diagnosing errors. The current full-dataset results
+are a baseline for further experiments, not a claim of robust performance on
+arbitrary images.
+
+## Dependencies
+
+The current scripts use Python, OpenCV, NumPy, Matplotlib, and Hugging Face
+`datasets`. With the project virtual environment activated, install them with:
+
+```bash
+python -m pip install opencv-python numpy matplotlib datasets
+```
