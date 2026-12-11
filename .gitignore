@@ -1,3 +1,9 @@
 .DS_Store
 synthetic-output/
 synthetic-positions/
+__pycache__/
+*.pyc
+famnet/data/
+detr_model/data/
+detr_model/cache/
+detr_model/results-*/
