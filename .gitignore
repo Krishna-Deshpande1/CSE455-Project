@@ -1,7 +1,10 @@
+.DS_Store
+synthetic-output/
+synthetic-positions/
 .venv/
 .tools/
 .cache/
 __pycache__/
-.DS_Store
 frontier-data/
 frontier-results/
+/report/
