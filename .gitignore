@@ -5,6 +5,15 @@ __pycache__/
 venv/
 cv-venv/
 
+# Local data and generated files
+collect_state.json
+shards/
+synthetic-output/
+synthetic-positions/
+frontier-data/
+frontier-results/
+/report/
+
 # Downloaded dataset shards and dataset-library cache
 cube_dataset/*
 
@@ -12,6 +21,7 @@ cube_dataset/*
 results/**/.mplconfig/
 results/**/.cache/
 .cache/
+.tools/
 
 # Common editor and OS files
 .DS_Store
