@@ -1,80 +1,66 @@
-# CSE 455 Cube Counting Project
+# Counting Red Cubes
 
-A classical computer vision project for counting red and black cubes in images
-against a light background. The current workflow uses a
-heuristic cube counting algorithm implemented in the `cube_counter.py` script, and evaluates it across our
-dataset using the `evaluate_heuristic.py` script.
+CSE 455 Computer Vision · University of Washington
 
-## Current workflow
+Krishna Deshpande, Szymon Mazurek, Aditya Gollamudi, and Eric Ye
 
-There are currently two ways to use the current heuristic.
+Given a single photo, predict how many red cubes are physically present among black distractor cubes. We compare five approaches on the same real-image benchmark, including models trained on Blender renders and models evaluated using pretrained weights.
 
-### Count cubes in one image
+[Datasets](#datasets) · [Results](#benchmark-results) · [Run the methods](#run-the-methods) · [Render synthetic scenes](#render-synthetic-scenes)
 
-`cube_counter.py` accepts one image path and prints the detected red and black
-region counts. OpenCV reads the image in BGR channel order. It will also store the
-input image, the annotated image, the masks created of the original image (for red and 
-black cube counting) and the edge outline diagrams of the cubes in the original image. 
+## Datasets
 
-```bash
-cv-venv/bin/python cube_counter.py path/to/image.png
-```
+| Dataset | Contents | Role |
+| --- | --- | --- |
+| [Cubes Counting Database](https://huggingface.co/datasets/szymmon/cubes-counting-database) | 276 photos of 138 physical tosses. Each toss has an overhead (`nadir`) and a `side` view. The photos cover spread, clustered, and stacked layouts, with 1–50 red cubes and varying numbers of black cubes. | Shared real-image evaluation for all five methods. See the [dataset card](dataset/DATASET_CARD.md) for collection details and the schema. |
+| [Synthetic Cubes Counting Database](https://huggingface.co/datasets/ericye/synthetic-cubes-counting-database) | 2,000 Blender renders of 1,000 scenes, with paired views, counts, and cube geometry. | CubeDETR training, validation, and synthetic testing. Also supplies SmolVLM training images and prompt examples and FamNet exemplars. |
 
-Optional outputs can help inspect the heuristic:
+The benchmark scores red counts. The real dataset also includes black-count labels, and the heuristic can predict both colors. When splitting either dataset, group rows by `scene_id` to keep the two views of each toss together.
 
-```bash
-mkdir -p results
-cv-venv/bin/python cube_counter.py path/to/image.png \
-  --out results/annotated.png \
-  --masks results/masks \
-  --edges results/edges
-```
+## Benchmark results
 
-The command-line options are:
+Results from the course writeup on all 276 real photos. Exact accuracy is the percentage of images with the correct red count. MAE and RMSE are measured in cubes.
 
-| Option | Default | Purpose |
-| --- | ---: | --- |
-| `--min-area` | `350` | Reject color-mask components smaller than this many pixels. |
-| `--red-saturation` | `70` | Minimum HSV saturation for a pixel to pass the red mask. |
-| `--red-value` | `45` | Minimum HSV brightness for a pixel to pass the red mask. |
-| `--black-value` | `90` | Maximum HSV brightness for a pixel to pass the black mask. |
-| `--out PATH` | none | Save a copy of the image with boxes drawn around accepted regions. |
-| `--masks DIR` | none | Save the red and black binary color masks. White pixels passed that color mask. |
-| `--edges DIR` | none | Save edge-detection crops for accepted candidate regions. |
+| Method | Exact accuracy | MAE | RMSE | MAPE |
+| --- | ---: | ---: | ---: | ---: |
+| [Qwen3-VL-8B-Instruct](#qwen3-vl), label-restricted | **63.4%** | 3.03 | 7.36 | 14.32% |
+| [SmolVLM-Instruct](#smolvlm), LoRA fine-tuned | 59.06% | 2.66 | 5.53 | 13.03% |
+| [CubeDETR](#cubedetr), MobileNetV3-Small | 45.70% | **1.41** | **2.55** | **10.52%** |
+| [OpenCV heuristic](#opencv-heuristic) | 25.36% | 10.37 | 16.48 | 51.98% |
+| [FamNet](#famnet), synthetic exemplars | 3.99% | 7.61 | 11.45 | 82.29% |
 
-Red hue uses OpenCV HSV values from `0` through `12` or `170` through `179`,
-because red wraps around zero in HSV. Black is selected mainly by low value
-(brightness); hue is not very useful for nearly gray or black pixels.
+Restricting Qwen to the benchmark's 12 red-count labels raised exact accuracy from 38.4% to 63.4%. CubeDETR had the lowest count errors and landed within one cube on 69.2% of photos. CubeDETR and SmolVLM's LoRA adapter were trained on synthetic images, and CubeDETR's score threshold was calibrated on synthetic validation scenes.
 
-### Evaluate the heuristic on the dataset
+## Run the methods
 
-The dataset is expected locally at
-`cube_dataset/cubes-counting-database/data/` as Parquet shards. Run:
+Run shell commands from the repository root. Use a Python 3.11 or newer environment supported by the dependencies of the method you want to run.
+
+### OpenCV heuristic
+
+Try the bundled sample.
 
 ```bash
-cv-venv/bin/python evaluate_heuristic.py
+python3 -m venv cv-venv
+source cv-venv/bin/activate
+python -m pip install opencv-python numpy
+python cube_counter.py results/cube-counter-single-image/input.png
 ```
 
-`evaluate_heuristic.py` loads each dataset image, converts RGB to BGR, and calls
-`cube_counter.count_cubes()` once with its default settings. It compares the
-returned red and black counts against the dataset labels. 
+Pass `--out`, `--masks`, and `--edges` to save an annotated image, binary masks, and edge crops. See [sample outputs](results/cube-counter-single-image) or run `python cube_counter.py --help` for threshold controls.
 
-The run evaluates all 276 images currently in the local dataset and writes:
+To evaluate the real benchmark, download the pinned Parquet shards into the evaluator's expected directory. The download command uses `curl`.
 
-- `results/cube-counter-direct/cumulative-exact-counts.png` — cumulative exact
-  **red-count** matches split by camera view and layout. The dashed “Target
-  correct” line is the number of images evaluated so far; the solid “Heuristic
-  correct” line is the number of exact red-count matches so far. X-axis tick
-  labels show each image's ground-truth red and black counts as `red|black`.
-- `results/cube-counter-direct/predictions.csv` — one row per image with true
-  and predicted red/black counts and its camera, layout, noise, and replicate.
-- `results/cube-counter-direct/summary.txt` — overall red exact-match rate and
-  red mean absolute count error.
+```bash
+python -m pip install matplotlib datasets Pillow
+python detr_model/prepare.py download real --sources detr_model/sources.json \
+  --parquet cube_dataset/cubes-counting-database/data
+python evaluate_heuristic.py
+```
 
-The cumulative plot orders images within each panel by true red count, noise
-ratio, replicate, and image UID. All noise levels are included. 
+The [heuristic results](results/cube-counter-direct) include per-image predictions, a summary, and cumulative exact-match plots by layout and view.
 
-## How the heuristic works
+<details>
+<summary>How the heuristic works</summary>
 
 `count_cubes()` uses the following steps:
 
@@ -98,46 +84,73 @@ classifier. Its color segmentation, filtering, morphology, connected
 components, edge detection, and Hough lines connect to classical CV topics in
 the [CSE 455 lecture notes](https://courses.cs.washington.edu/courses/cse455/26au/notes.html).
 
-## Dataset
+</details>
 
-The local dataset contains red and black count labels and images with spread,
-clustered, and stacked layouts from nadir and side camera views. Dataset
-Parquet shards are ignored by Git because they are downloaded data files; keep
-them in the expected local directory to run the evaluation. The dataset source
-is the [Cubes Counting Database on Hugging Face](https://huggingface.co/datasets/szymmon/cubes-counting-database).
-Download the dataset from there.
+### CubeDETR
 
-## Dependencies
+A MobileNetV3-Small backbone feeds a DETR decoder that predicts red-cube centers and boxes. The count is the number of queries that pass the score threshold. The [training launcher](detr_model/run.sh) downloads and prepares both pinned datasets. The detector trains on synthetic scenes and evaluates the real photos after checkpoint and threshold selection.
 
-The current scripts use Python, OpenCV, NumPy, Matplotlib, and Hugging Face
-`datasets`. Create the local project environment and install them with:
+Install `torch`, `torchvision`, `numpy`, `scipy`, `pyarrow`, and `Pillow` in your Python environment. The reported backbone starts from TorchVision MobileNetV3-Small ImageNet-1K weights. Supply the weights as a local file and use a CUDA environment for this example.
 
 ```bash
-python3 -m venv cv-venv
-cv-venv/bin/python -m pip install opencv-python numpy matplotlib datasets
+PYTHON=python bash detr_model/run.sh cuda --backbone mobilenet_v3_small \
+  --imagenet-weights /absolute/path/to/mobilenet_v3_small-047dcff4.pth \
+  --predict-boxes --epochs 40
+python detr_model/predict.py detr_model/results-cuda/model.pt path/to/image.png
 ```
 
-## Synthetic cube images
+The example trains for 40 epochs. The report selected its checkpoint at epoch 38. The run writes `model.pt`, `split.json`, and `metrics.json` under `detr_model/results-cuda/` by default.
 
-The Blender file recreates train rows 6 and 7, the overhead and side photos of the same toss with five red cubes and three black cubes. One scene holds the cubes, tabletop, lights, and both cameras. Set the timeline to frame 1 for **Overhead (Nadir)** or frame 100 for **Side**. Press `F12` to render the selected view. Dimensions are relative to a unit cube body and estimated from the photographs. [Source dataset](https://huggingface.co/datasets/szymmon/cubes-counting-database)
+### FamNet
 
-[Blender file](synthetic_cubes/cube-counting.blend) · [Overhead render](synthetic_cubes/nadir-render.png) · [Side render](synthetic_cubes/side-render.png)
+FamNet estimates a density map from three pre-embedded synthetic red-cube exemplars per camera view. The [included FamNet checkpoint](famnet/weights/README.md) supplies the density regressor, and TorchVision supplies the pretrained ResNet50-FPN backbone.
 
-Both views and batch renders use the **Camera Red and Bloom** scene effect in Blender 5.3. In the Properties editor, open **Compositor → Scene Effects** to adjust **Bloom**, **Image Softness**, **Red Gain**, **Red Saturation**, or **Edge Sharpening**. **Image Softness** applies Gaussian blur to the full frame independently of the red bloom. Its radius is expressed in pixels at 1080p and scales with render height. The overhead camera uses a small amount of edge sharpening. Use **Color Management → Exposure** to adjust brightness. These settings are keyed at the camera markers. Hover over a setting and press `I` at its marker frame to save the adjustment for that camera.
+Install `torch`, `torchvision`, `pyarrow`, `Pillow`, `numpy`, `opencv-python`, and `matplotlib`. Fetch the real photos and one synthetic shard, then extract the photos, embed the exemplars, and evaluate.
 
-Both cameras share the **Diffuse key** area light and the tabletop materials. Adjust the light’s size to change the shadow softness and the foam material’s roughness to change its sheen. In the red plastic material, **First Diffuse Bounce Gain** controls the strength of the red bounce aimed toward the cast shadows.
+```bash
+python famnet/fetch_datasets.py
+python famnet/extract_real.py --parquet famnet/data/real/parquet \
+  --output famnet/data/real/extracted
+python famnet/embed_rendered_exemplars.py --synthetic famnet/data/synthetic/parquet \
+  --output famnet/data/exemplars.pt
+python famnet/evaluate_embedded.py --real famnet/data/real/extracted \
+  --embeddings famnet/data/exemplars.pt --output famnet/data/evaluation
+```
 
-Use `--layout spread` for cubes scattered across the table, `--layout clustered` for a compact group on the table, or `--layout stacked` for a pile with upright towers, connected rows lying sideways, and shorter, loose stacks. The upright towers and sideways rows can each contain up to five cubes, and either can rest on a loose cube when there is room. `--layout mixed` cycles through the three patterns. Spread is the default.
+The evaluation saves `predictions.csv` and `metrics.json`. Choose a new output directory for each run, or add `--limit 5` for a short check.
 
-Run this command from the repository root to render 20 layouts from both cameras with count labels.
+### SmolVLM
 
-```sh
+The experiments compare few-shot prompting, label-restricted decoding, and LoRA fine-tuning on the synthetic dataset.
+
+- [Inference notebook](SmolVLM/running_model.ipynb)
+- [Evaluation notebook](SmolVLM/evaluation.ipynb) and [saved predictions](SmolVLM/results). Run the evaluation notebook from `SmolVLM/` so it can find the local helpers and `results/`.
+- [LoRA training notebook](SmolVLM/Smol_VLM_fine_tuning.ipynb) and [published adapter](https://huggingface.co/szymmon/SmolVLM-Instruct-vqav2)
+
+### Qwen3-VL
+
+Qwen uses one image per prompt in Ollama. The two inference modes allow either any nonnegative integer or only the dataset's known red-count labels. See the [Qwen workflow](frontier/README.md) for installation, CLI commands, and analysis, or use the [Colab notebook](notebooks/red_cube_counting.ipynb) with a T4 GPU.
+
+## Render synthetic scenes
+
+Open the [Blender scene](synthetic_cubes/cube-counting.blend) in Blender 5.3. It recreates a reference toss with five red and three black cubes. Render frame 1 for the [overhead view](synthetic_cubes/nadir-render.png) or frame 100 for the [side view](synthetic_cubes/side-render.png).
+
+This command renders 20 layouts from both cameras.
+
+```bash
 blender --background synthetic_cubes/cube-counting.blend \
   --python-exit-code 1 --python synthetic_cubes/generate_dataset.py -- \
   --out synthetic-output --images 20 --seed 455 --layout mixed --view both
 ```
 
-On macOS, use `/Applications/Blender.app/Contents/MacOS/Blender` if `blender` is unavailable in your shell. The output directory must be new or empty. Each image has an entry in `labels.csv` with its layout, red count, black count, and camera position. With `--view both`, each pair shares a `scene_id` so you can keep the pair together when splitting the dataset. Use `--view side` for side images only or omit `--view` for overhead images. Use `--red 5 --black 3` to fix the counts or `--percent 50` for a faster preview.
+Use a new or empty output directory. The generator writes `labels.csv` with one row per image and `layouts.jsonl` with the cube poses for each toss. The paired images share a `scene_id`. Use `--layout spread`, `clustered`, or `stacked` for one layout, or `--red 5 --black 3` for fixed counts. On macOS, the Blender executable is typically at `/Applications/Blender.app/Contents/MacOS/Blender`.
+
+<details>
+<summary>Render settings, pose generation, and camera projection</summary>
+
+Both views and batch renders use the **Camera Red and Bloom** scene effect in Blender 5.3. In the Properties editor, open **Compositor → Scene Effects** to adjust **Bloom**, **Image Softness**, **Red Gain**, **Red Saturation**, or **Edge Sharpening**. **Image Softness** applies Gaussian blur to the full frame independently of the red bloom. Its radius is expressed in pixels at 1080p and scales with render height. The overhead camera uses a small amount of edge sharpening. Use **Color Management → Exposure** to adjust brightness. These settings are keyed at the camera markers. Hover over a setting and press `I` at its marker frame to save the adjustment for that camera.
+
+Both cameras share the **Diffuse key** area light and the tabletop materials. Adjust the light’s size to change the shadow softness and the foam material’s roughness to change its sheen. In the red plastic material, **First Diffuse Bounce Gain** controls the strength of the red bounce aimed toward the cast shadows.
 
 Use `--cache-refresh-scenes 25` to reuse Cycles render data within groups of 25 layouts. The cache resets before each group, keeping both views of a layout together. Caching is off by default. On Blender builds affected by a Cycles material bug, smaller groups limit how long the cache is reused, and the failure can still occur within a group. [Blender issue #166795](https://projects.blender.org/blender/blender/issues/166795)
 
@@ -164,11 +177,4 @@ blender --background synthetic_cubes/cube-counting.blend \
 
 Each row describes one `scene_id` and `camera_position`. Cube indices are zero-based and shared across views. Camera axes point right, down, and forward in Blender units. Pixel coordinates are measured from the top-left corner. Use `--view nadir` or `--view side` for a single camera and pass the generator's `--percent` if the images were rendered at a reduced scale.
 
-## Vision-language cube counting
-
-Qwen3-VL 8B Instruct counts red cubes independently in each image, ignoring black
-cubes. Evaluation covers all 276 real benchmark photos, with unrestricted and
-label-restricted output modes and no task-specific training.
-
-Use the [Colab notebook](notebooks/red_cube_counting.ipynb) with a T4 GPU.
-See [setup, command-line usage, and outputs](frontier/README.md).
+</details>
