@@ -1,17 +1,33 @@
+# Python bytecode and local virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+cv-venv/
+
+# Local data and generated files
 collect_state.json
 shards/
-.DS_Store
 synthetic-output/
 synthetic-positions/
-__pycache__/
-*.pyc
 famnet/data/
 detr_model/data/
 detr_model/cache/
 detr_model/results-*/
-.venv/
-.tools/
-.cache/
 frontier-data/
 frontier-results/
 /report/
+
+# Downloaded dataset shards and dataset-library cache
+cube_dataset/*
+
+# Matplotlib and general local caches
+results/**/.mplconfig/
+results/**/.cache/
+.cache/
+.tools/
+
+# Common editor and OS files
+.DS_Store
+.vscode/
+.idea/
