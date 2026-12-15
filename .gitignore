@@ -3,10 +3,15 @@ shards/
 .DS_Store
 synthetic-output/
 synthetic-positions/
+__pycache__/
+*.pyc
+famnet/data/
+detr_model/data/
+detr_model/cache/
+detr_model/results-*/
 .venv/
 .tools/
 .cache/
-__pycache__/
 frontier-data/
 frontier-results/
 /report/

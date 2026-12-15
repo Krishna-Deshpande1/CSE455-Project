@@ -100,15 +100,19 @@ def spread_layout(colors, rng):
     return poses
 
 
-def clustered_layout(colors, rng):
+def clustered_layout(colors, rng, *, row_lengths=()):
     center_x = rng.uniform(0.15, 1.65)
     center_y = rng.uniform(-1.55, 0.15)
     aspect = rng.uniform(0.82, 1.28)
     first = Pose(colors[0], center_x, center_y, rng.uniform(0, math.tau), rng.randrange(6))
     poses = [first]
     occupied = [footprint(first)]
-    for color in colors[1:]:
-        face = rng.randrange(6)
+    group_sizes = list(row_lengths) + [1] * (len(colors) - 1 - sum(row_lengths))
+    next_color = 1
+    for size in group_sizes:
+        group_colors = colors[next_color:next_color + size]
+        next_color += size
+        face = rng.randrange(2, 6) if size > 1 else rng.randrange(6)
         candidates = []
         for attempt in range(700):
             if attempt < 360:
@@ -122,52 +126,162 @@ def clustered_layout(colors, rng):
                 y = rng.uniform(*Y_BOUNDS)
             if not (X_BOUNDS[0] <= x <= X_BOUNDS[1] and Y_BOUNDS[0] <= y <= Y_BOUNDS[1]):
                 continue
-            pose = Pose(color, x, y, rng.uniform(0, math.tau), face)
-            bounds = footprint(pose)
-            if all(not overlaps(bounds, other) for other in occupied):
-                score = ((x - center_x) / aspect) ** 2 + (y - center_y) ** 2
-                candidates.append((score, pose, bounds))
-                if len(candidates) == 5:
-                    break
+            angle = rng.uniform(0, math.tau)
+            if size == 1:
+                group = [Pose(group_colors[0], x, y, angle, face)]
+            else:
+                # The sideways plug points along local +Y. A unit step seats it in the next socket.
+                dx, dy = -math.sin(angle), math.cos(angle)
+                offsets = (i - (size - 1) / 2 for i in range(size))
+                group = [
+                    Pose(color, x + offset * dx, y + offset * dy, angle, face)
+                    for color, offset in zip(group_colors, offsets)
+                ]
+                if not all(
+                    X_BOUNDS[0] <= pose.x <= X_BOUNDS[1]
+                    and Y_BOUNDS[0] <= pose.y <= Y_BOUNDS[1]
+                    for pose in group
+                ):
+                    continue
+
+            footprints = [footprint(pose) for pose in group]
+            if any(overlaps(bounds, other) for bounds in footprints for other in occupied):
+                continue
+            score = ((x - center_x) / aspect) ** 2 + (y - center_y) ** 2
+            candidates.append((score, group, footprints))
+            if len(candidates) == 5:
+                break
         if not candidates:
             return None
-        _, pose, bounds = min(candidates, key=lambda candidate: candidate[0])
-        poses.append(pose)
-        occupied.append(bounds)
+        _, group, footprints = min(candidates, key=lambda candidate: candidate[0])
+        poses.extend(group)
+        occupied.extend(footprints)
     return poses
 
 
+def checked_placement(group, occupied):
+    placement = []
+    for pose in group:
+        if not (X_BOUNDS[0] <= pose.x <= X_BOUNDS[1] and Y_BOUNDS[0] <= pose.y <= Y_BOUNDS[1]):
+            return None
+        bounds = footprint(pose)
+        if any(
+            pose.base_z < other.top_z - 1e-8
+            and other.base_z < pose.top_z - 1e-8
+            and overlaps(bounds, other_bounds)
+            for other, other_bounds in occupied.items()
+        ):
+            return None
+        placement.append((pose, bounds))
+    return placement
+
+
+def lift_group(poses, indices, supports, occupied):
+    group = [poses[i] for i in indices]
+    first, last = group[0], group[-1]
+    center_x = (first.x + last.x) / 2
+    center_y = (first.y + last.y) / 2
+    # The plugs already fit their sockets within the group. Check it against the rest of the pile.
+    neighbors = {pose: bounds for pose, bounds in occupied.items() if pose not in group}
+    for support in sorted(supports, key=lambda p: (p.x - center_x) ** 2 + (p.y - center_y) ** 2):
+        lifted = [
+            pose._replace(
+                x=support.x + (pose.x - center_x),
+                y=support.y + (pose.y - center_y),
+                base_z=support.top_z + (pose.base_z - first.base_z),
+                level=support.level + 1 + (pose.level - first.level),
+            )
+            for pose in group
+        ]
+        placement = checked_placement(lifted, neighbors)
+        if placement is None:
+            continue
+        for index, old_pose, new_pose in zip(indices, group, lifted):
+            del occupied[old_pose]
+            poses[index] = new_pose
+        occupied.update(placement)
+        return support
+    return None
+
+
 def stacked_layout(colors, rng):
-    elevated = min(len(colors) - 1, max(1, round(len(colors) * rng.uniform(0.33, 0.46))))
+    elevated = min(len(colors) - 1, max(2, round(len(colors) * rng.uniform(0.33, 0.46))))
     ground_count = len(colors) - elevated
-    poses = clustered_layout(colors[:ground_count], rng)
+    # Keep some elevated cubes for short stacks around the towers.
+    tower_budget = min(elevated, max(2, round(0.7 * elevated)))
+    tower_count = min(7, max(1, tower_budget // 3)) if tower_budget >= 2 else 0
+
+    # Reserve loose ground cubes for the tower bases before allocating sideways rows.
+    row_budget = min(len(colors) // 3, ground_count - max(tower_count, 1))
+    row_lengths = []
+    while row_budget >= 3 and len(row_lengths) < 3:
+        length = rng.randint(3, min(5, row_budget))
+        row_lengths.append(length)
+        row_budget -= length
+
+    poses = clustered_layout(colors[:ground_count], rng, row_lengths=row_lengths)
     if poses is None:
         return None
 
-    occupied = [(pose, footprint(pose)) for pose in poses]
-    supports = poses.copy()
-    for color in colors[ground_count:]:
+    # Rows follow the center cube. Choose tower bases among the inner loose cubes.
+    row_groups = []
+    first_loose = 1
+    for length in row_lengths:
+        row_groups.append(range(first_loose, first_loose + length))
+        first_loose += length
+    loose_bases = [0, *range(first_loose, ground_count)]
+    inner_count = max(tower_count, (len(loose_bases) + 1) // 2)
+    tower_bases = rng.sample(loose_bases[:inner_count], tower_count)
+    supports = [pose for i, pose in enumerate(poses) if i not in tower_bases]
+    tower_groups = []
+    next_color = ground_count
+    for i, base_index in enumerate(tower_bases):
+        remaining_towers = tower_count - i - 1
+        upper_count = rng.randint(2, min(4, tower_budget - 2 * remaining_towers))
+        tower_budget -= upper_count
+        base = poses[base_index]._replace(face=1)
+        poses[base_index] = base
+        tower_groups.append([base_index, *range(len(poses), len(poses) + upper_count)])
+        # The upward plug fits into the next cube's socket at one body edge of spacing.
+        for offset, color in enumerate(colors[next_color:next_color + upper_count], start=1):
+            poses.append(base._replace(color=color, base_z=base.base_z + offset, level=offset + 1))
+        next_color += upper_count
+
+    occupied = {pose: footprint(pose) for pose in poses}
+    # Center each lifted group over a loose cube with a flat side facing up.
+    lift_supports = [poses[i] for i in loose_bases if i not in tower_bases and poses[i].face >= 2]
+    loose_cube_count = len(colors) - next_color
+    for groups in (row_groups, tower_groups):
+        if not (groups and lift_supports and rng.random() < 0.7):
+            continue
+        rng.shuffle(groups)
+        for indices in groups:
+            group = {poses[i] for i in indices}
+            remaining_supports = [pose for pose in supports if pose not in group]
+            if len(remaining_supports) <= loose_cube_count:
+                continue
+            support = lift_group(poses, indices, lift_supports, occupied)
+            if support is not None:
+                lift_supports.remove(support)
+                remaining_supports.remove(support)
+                supports = remaining_supports
+                break
+
+    for color in colors[next_color:]:
         for _ in range(500):
             support = rng.choice(supports)
             direction = rng.uniform(0, math.tau)
             offset = rng.uniform(0.04, 0.27)
             x = support.x + offset * math.cos(direction)
             y = support.y + offset * math.sin(direction)
-            if not (X_BOUNDS[0] <= x <= X_BOUNDS[1] and Y_BOUNDS[0] <= y <= Y_BOUNDS[1]):
-                continue
             face = rng.randrange(2, 6) if support.face == 0 else rng.randrange(6)
             pose = Pose(
                 color, x, y, rng.uniform(0, math.tau), face, support.top_z, support.level + 1,
             )
-            bounds = footprint(pose)
-            if any(
-                pose.base_z < other.top_z - 1e-8
-                and other.base_z < pose.top_z - 1e-8
-                and overlaps(bounds, other_bounds)
-                for other, other_bounds in occupied
-            ):
+            placement = checked_placement([pose], occupied)
+            if placement is None:
                 continue
-            occupied.append((pose, bounds))
+            occupied.update(placement)
             poses.append(pose)
             supports.remove(support)
             if pose.level < 3:
