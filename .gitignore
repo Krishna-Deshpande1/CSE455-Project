@@ -6,8 +6,7 @@ venv/
 cv-venv/
 
 # Downloaded dataset shards and dataset-library cache
-cube_dataset/.hf-cache/
-cube_dataset/cubes-counting-database/data/*.parquet
+cube_dataset/*
 
 # Matplotlib and general local caches
 results/**/.mplconfig/

@@ -151,6 +151,7 @@ def count_cubes(image: np.ndarray, min_cube_area: int = 350,
     # Creating binary masks to detect which pixels are red and which are black in our original image.
     # We'll use the hue, saturation, and value channels to create these masks. If a pixel satisfies all three
     # requirements, then it will be colored a white pixel in the mask, otherwise it will be colored a black pixel in the mask.
+    # We chose the following bounds for our H, S, and V values based on the HSV color space and the characteristics of red and black colors.
     red_threshold_pixel = (((hue <= 12) | (hue >= 170)) & (saturation >= red_saturation) & (value >= red_value)).astype(np.uint8) * 255
     black_threshold_pixel = ((value <= black_value) & (saturation <= 190)).astype(np.uint8) * 255
 
@@ -315,7 +316,7 @@ def main() -> None:
             # Red candidate regions get a red rectangle, while black candidate regions get a blue rectangle. We'll also label the
             # color of the candidate region above the rectangle for easy identification. 
             x, y, w, h = d.box
-            visual_box_color = (0, 0, 255) if d.color == "red" else (255, 0, 0)
+            visual_box_color = (0, 0, 255) if d.color == "red" else (0, 0, 0)
             cv2.rectangle(visual, (x, y), (x + w, y + h), visual_box_color, 2)
             cv2.putText(visual, d.color, (x, max(y - 6, 14)), cv2.FONT_HERSHEY_SIMPLEX, .55, visual_box_color, 2)
 

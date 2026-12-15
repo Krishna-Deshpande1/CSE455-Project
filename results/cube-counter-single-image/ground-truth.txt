@@ -1,0 +1,7 @@
+uid: d2cca06f-1e4b-4c70-9e32-d8c5ce35eb57
+red cubes: 5
+black cubes: 0
+camera: nadir
+layout: spread
+noise ratio: 0.0
+replicate: 1

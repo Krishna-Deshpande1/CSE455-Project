@@ -1,18 +1,20 @@
 # CSE 455 Cube Counting Project
 
 A classical computer vision project for counting red and black cubes in images
-with a mostly light background. The current workflow uses the hand-built
-heuristic in `cube_counter.py` and evaluates it across the local cube-counting
-dataset with `evaluate_heuristic.py`.
+against a light background. The current workflow uses a
+heuristic cube counting algorithm implemented in the `cube_counter.py` script, and evaluates it across our
+dataset using the `evaluate_heuristic.py` script.
 
 ## Current workflow
 
-There are two ways to use the current heuristic.
+There are currently two ways to use the current heuristic.
 
 ### Count cubes in one image
 
 `cube_counter.py` accepts one image path and prints the detected red and black
-region counts. OpenCV reads the image in BGR channel order.
+region counts. OpenCV reads the image in BGR channel order. It will also store the
+input image, the annotated image, the masks created of the original image (for red and 
+black cube counting) and the edge outline diagrams of the cubes in the original image. 
 
 ```bash
 cv-venv/bin/python cube_counter.py path/to/image.png
@@ -21,6 +23,7 @@ cv-venv/bin/python cube_counter.py path/to/image.png
 Optional outputs can help inspect the heuristic:
 
 ```bash
+mkdir -p results
 cv-venv/bin/python cube_counter.py path/to/image.png \
   --out results/annotated.png \
   --masks results/masks \
@@ -54,71 +57,62 @@ cv-venv/bin/python evaluate_heuristic.py
 
 `evaluate_heuristic.py` loads each dataset image, converts RGB to BGR, and calls
 `cube_counter.count_cubes()` once with its default settings. It compares the
-returned red and black counts against the dataset labels. It does not apply
-area correction, calibration, model training, or cross-validation.
+returned red and black counts against the dataset labels. 
 
 The run evaluates all 276 images currently in the local dataset and writes:
 
 - `results/cube-counter-direct/cumulative-exact-counts.png` — cumulative exact
-  matches split by camera view, layout, and cube color. The dashed “Possible”
-  line is the number of images evaluated so far; the solid “Correct” line is
-  the number of exact count matches so far.
+  **red-count** matches split by camera view and layout. The dashed “Target
+  correct” line is the number of images evaluated so far; the solid “Heuristic
+  correct” line is the number of exact red-count matches so far. X-axis tick
+  labels show each image's ground-truth red and black counts as `red|black`.
 - `results/cube-counter-direct/predictions.csv` — one row per image with true
   and predicted red/black counts and its camera, layout, noise, and replicate.
-- `results/cube-counter-direct/summary.txt` — overall exact-match rates and
-  mean absolute count error for red and black.
+- `results/cube-counter-direct/summary.txt` — overall red exact-match rate and
+  red mean absolute count error.
 
-The cumulative plot orders images within each panel by true color count, noise
-ratio, replicate, and image UID. All noise levels are included. Since the
-heuristic is run directly on every image and is not trained or calibrated on a
-separate split, these results describe performance on this dataset; they are
-not a held-out estimate of generalization.
+The cumulative plot orders images within each panel by true red count, noise
+ratio, replicate, and image UID. All noise levels are included. 
 
 ## How the heuristic works
 
 `count_cubes()` uses the following steps:
 
 1. Apply a median blur and convert the BGR image to HSV.
-2. Threshold pixels into red and black masks. Red uses hue, saturation, and
-   brightness; black uses low brightness and a saturation limit.
+2. Threshold pixels into red and black masks. 
 3. Clean each mask with morphological closing and opening.
 4. Find connected components and reject regions that are too small, touch the
    image border, or have a very elongated bounding box.
 5. By default, check candidate regions for straight edges and line
-   intersections using Canny edge detection and the probabilistic Hough line
-   transform. Reject components with insufficient geometric evidence. A
-   nearby black component whose center lies inside a red region is also
-   rejected as a likely shadow.
-6. Filter very small outlier components when several components of the same
-   color are present, then count each remaining component as one cube region.
+   intersections using Canny edge detection and the Hough line
+   transform. Reject components with fewer than two line segments. Moderately
+   elongated boxes also need at least two line intersections; very elongated
+   boxes were already rejected in step 4. A black component whose center lies
+   inside a padded red candidate box is rejected as a likely shadow.
+6. When a color has at least three remaining candidates, remove candidates
+   smaller than 20% of that color's median candidate area. Count each remaining
+   connected component as one candidate region.
 
 The algorithm uses hand-built computer vision rules rather than a trained
 classifier. Its color segmentation, filtering, morphology, connected
 components, edge detection, and Hough lines connect to classical CV topics in
 the [CSE 455 lecture notes](https://courses.cs.washington.edu/courses/cse455/26au/notes.html).
 
-## Dataset and limitations
+## Dataset
 
 The local dataset contains red and black count labels and images with spread,
 clustered, and stacked layouts from nadir and side camera views. Dataset
 Parquet shards are ignored by Git because they are downloaded data files; keep
 them in the expected local directory to run the evaluation. The dataset source
 is the [Cubes Counting Database on Hugging Face](https://huggingface.co/datasets/szymmon/cubes-counting-database).
-
-The heuristic assumes reasonably consistent lighting, camera setup, and image
-scale. Thresholds and minimum area are sensitive to exposure, white balance,
-resolution, and cube distance. Shadows can pass the black mask, and touching
-cubes can merge into a single color component. This version counts visible
-components and does not infer fully hidden cubes in a stack. Inspect masks,
-boxes, and edge crops when diagnosing errors. The current full-dataset results
-are a baseline for further experiments, not a claim of robust performance on
-arbitrary images.
+Download the dataset from there.
 
 ## Dependencies
 
 The current scripts use Python, OpenCV, NumPy, Matplotlib, and Hugging Face
-`datasets`. With the project virtual environment activated, install them with:
+`datasets`. Create the local project environment and install them with:
 
 ```bash
-python -m pip install opencv-python numpy matplotlib datasets
+python3 -m venv cv-venv
+cv-venv/bin/python -m pip install opencv-python numpy matplotlib datasets
 ```

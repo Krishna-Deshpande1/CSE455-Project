@@ -1,0 +1,3 @@
+Images evaluated: 276
+Red exact matches: 70/276 (25.36%)
+Red mean absolute count error: 10.373
