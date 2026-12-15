@@ -1,3 +1,5 @@
+collect_state.json
+shards/
 .DS_Store
 synthetic-output/
 synthetic-positions/
@@ -7,3 +9,9 @@ famnet/data/
 detr_model/data/
 detr_model/cache/
 detr_model/results-*/
+.venv/
+.tools/
+.cache/
+frontier-data/
+frontier-results/
+/report/

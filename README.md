@@ -47,3 +47,12 @@ blender --background synthetic_cubes/cube-counting.blend \
 ```
 
 Each row describes one `scene_id` and `camera_position`. Cube indices are zero-based and shared across views. Camera axes point right, down, and forward in Blender units. Pixel coordinates are measured from the top-left corner. Use `--view nadir` or `--view side` for a single camera and pass the generator's `--percent` if the images were rendered at a reduced scale.
+
+## Vision-language cube counting
+
+Qwen3-VL 8B Instruct counts red cubes independently in each image, ignoring black
+cubes. Evaluation covers all 276 real benchmark photos, with unrestricted and
+label-restricted output modes and no task-specific training.
+
+Use the [Colab notebook](notebooks/red_cube_counting.ipynb) with a T4 GPU.
+See [setup, command-line usage, and outputs](frontier/README.md).
