@@ -1,3 +1,5 @@
+collect_state.json
+shards/
 .DS_Store
 synthetic-output/
 synthetic-positions/
