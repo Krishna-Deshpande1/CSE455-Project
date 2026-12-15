@@ -127,7 +127,7 @@ Both views and batch renders use the **Camera Red and Bloom** scene effect in Bl
 
 Both cameras share the **Diffuse key** area light and the tabletop materials. Adjust the light’s size to change the shadow softness and the foam material’s roughness to change its sheen. In the red plastic material, **First Diffuse Bounce Gain** controls the strength of the red bounce aimed toward the cast shadows.
 
-Use `--layout spread` for cubes scattered across the table, `--layout clustered` for a compact group on the table, or `--layout stacked` for a pile with short stacks. `--layout mixed` cycles through the three patterns. Spread is the default.
+Use `--layout spread` for cubes scattered across the table, `--layout clustered` for a compact group on the table, or `--layout stacked` for a pile with upright towers, connected rows lying sideways, and shorter, loose stacks. The upright towers and sideways rows can each contain up to five cubes, and either can rest on a loose cube when there is room. `--layout mixed` cycles through the three patterns. Spread is the default.
 
 Run this command from the repository root to render 20 layouts from both cameras with count labels.
 
