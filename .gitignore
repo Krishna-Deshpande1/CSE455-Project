@@ -1,3 +1,12 @@
 collect_state.json
 shards/
+.DS_Store
+synthetic-output/
+synthetic-positions/
+.venv/
+.tools/
+.cache/
 __pycache__/
+frontier-data/
+frontier-results/
+/report/
